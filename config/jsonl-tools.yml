@@ -1,0 +1,5 @@
+# jsonl-tools settings
+# read by bin/jsonl-head at startup; flat key: value pairs only
+default_lines: 5
+skip_blank: true
+field_separator: "\t"
