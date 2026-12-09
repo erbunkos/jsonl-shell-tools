@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# jsonl-head: print the first N records of JSONL input.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../lib/jsonl-common.sh
+. "${SCRIPT_DIR}/../lib/jsonl-common.sh"
+
+CONFIG_FILE="${JSONL_TOOLS_CONFIG:-${SCRIPT_DIR}/../config/jsonl-tools.yml}"
+
+usage() {
+  cat <<'EOF'
+usage: jsonl-head [options] [FILE...]
+
+Print the first N non-empty JSONL records. Reads standard input when no FILE is given.
+
+options:
+  -n, --lines N     number of records to print (default from config)
+  -f, --field NAME  only print records that carry NAME
+  -s, --skip-blank  skip blank lines (on by default)
+  -h, --help        show this help and exit
+EOF
+}
+
+main() {
+  local count
+  local field=""
+  local printed=0
+  local line
+  local -a files=()
+
+  count="$(jsonl_config_get "$CONFIG_FILE" "default_lines")"
+  [ -n "$count" ] || count=5
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -n|--lines)
+        [ "$#" -ge 2 ] || jsonl_die "missing value for $1" 2
+        count="$2"
+        shift 2
+        ;;
+      --lines=*)
+        count="${1#*=}"
+        shift
+        ;;
+      -f|--field)
+        [ "$#" -ge 2 ] || jsonl_die "missing value for $1" 2
+        field="$2"
+        shift 2
+        ;;
+      -s|--skip-blank)
+        shift
+        ;;
+      -h|--help)
+        usage
+        return 0
+        ;;
+      --)
+        shift
+        files+=("$@")
+        break
+        ;;
+      -*)
+        jsonl_die "unknown option ${1}" 2
+        ;;
+      *)
+        files+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  case "$count" in
+    ''|*[!0-9]*) jsonl_die "record count must be a positive integer" 2 ;;
+  esac
+  [ "$count" -gt 0 ] || jsonl_die "record count must be greater than zero" 2
+
+  while IFS= read -r line; do
+    [ "$printed" -lt "$count" ] || break
+    [ -n "$(jsonl_trim "$line")" ] || continue
+    if [ -n "$field" ]; then
+      [ -n "$(jsonl_field_value "$line" "$field")" ] || continue
+    fi
+    printf '%s\n' "$line"
+    printed=$((printed + 1))
+  done < <(if [ "${#files[@]}" -eq 0 ]; then jsonl_stream; else jsonl_stream "${files[@]}"; fi)
+}
+
+main "$@"
